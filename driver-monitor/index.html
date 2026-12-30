@@ -1,0 +1,33 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Driver monitor</title>
+<style>body{font:18px system-ui;max-width:640px;margin:auto;padding:16px;background:#14222b;color:#eef}
+video{width:100%;border-radius:8px}#s{font-size:2rem;font-weight:700;padding:12px;background:#1f7a4d}button{font:inherit;padding:8px 20px}</style>
+<h1>Driver monitor</h1><p>Video stays in your browser.</p>
+<button id="go">Start camera</button><p id="s">Camera off</p><video id="v" muted playsinline></video>
+<script type="module">
+import {FilesetResolver,FaceLandmarker,ObjectDetector} from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+const M="https://storage.googleapis.com/mediapipe-models/";
+go.onclick=async()=>{
+ go.disabled=true; s.textContent="Loading models";
+ try{
+  const fs=await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
+  const face=await FaceLandmarker.createFromOptions(fs,{baseOptions:{modelAssetPath:M+"face_landmarker/face_landmarker/float16/1/face_landmarker.task"},runningMode:"VIDEO"});
+  const obj=await ObjectDetector.createFromOptions(fs,{baseOptions:{modelAssetPath:M+"object_detector/efficientdet_lite0/float16/1/efficientdet_lite0.tflite"},runningMode:"VIDEO",scoreThreshold:0.4,categoryAllowlist:["cell phone"]});
+  v.srcObject=await navigator.mediaDevices.getUserMedia({video:true}); await v.play();
+  let closed=0,yawn=0;
+  const loop=()=>{
+   const t=performance.now(), p=face.detectForVideo(v,t).faceLandmarks[0], a=[];
+   if(p){
+    const d=(i,j)=>Math.hypot((p[i].x-p[j].x)*v.videoWidth,(p[i].y-p[j].y)*v.videoHeight);
+    const ear=((d(160,144)+d(158,153))/(2*d(33,133))+(d(385,380)+d(387,373))/(2*d(362,263)))/2;
+    closed=ear<0.21?(closed||t):0; yawn=d(13,14)/d(78,308)>0.6?(yawn||t):0;
+    if(closed&&t-closed>800)a.push("Drowsy");
+    if(yawn&&t-yawn>800)a.push("Yawning");
+   } else {closed=yawn=0; a.push("No face");}
+   if(obj.detectForVideo(v,t).detections.length)a.push("Phone");
+   s.textContent=a.join(", ")||"Alert and attentive"; s.style.background=a.length?"#b3261e":"#1f7a4d";
+   requestAnimationFrame(loop);
+  }; loop();
+ }catch(e){s.textContent="Could not start: "+e.message; go.disabled=false;}
+};
+</script>
